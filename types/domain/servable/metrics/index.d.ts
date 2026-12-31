@@ -1,18 +1,61 @@
 export const METRICS_METER_NAME: "servable";
-export type MetricAttributes = Record<string, string | number | boolean>;
-export type CounterHandle = { name: string; add: (value?: number, attributes?: MetricAttributes) => void };
-export type HistogramHandle = { name: string; record: (value: number, attributes?: MetricAttributes) => void };
-export type GaugeHandle = { name: string; set: (value: number, attributes?: MetricAttributes) => void };
-export type Metrics = {
-    counter: (name: string, options?: { description?: string }) => CounterHandle;
-    histogram: (name: string, options?: { description?: string; bucketBoundaries?: number[] }) => HistogramHandle;
-    gauge: (name: string, options?: { description?: string }) => GaugeHandle;
-};
-export function createMetrics(props?: {
+export function createMetrics({ currentMeterProviderOf, meterName, logger, }?: {
     currentMeterProviderOf?: () => any;
     meterName?: string;
-    logger?: { error: (...args: any[]) => void };
-}): Metrics;
-export const NoOpMetrics: Metrics;
-export const MetricsContract: Metrics;
+    logger?: {
+        error: (...args: any[]) => void;
+    };
+}): {
+    /**
+     * @param {string} name
+     * @param {{ description?: string }} [options]
+     */
+    counter: (name: string, options?: {
+        description?: string;
+    }) => any;
+    /**
+     * @param {string} name
+     * @param {{ description?: string, bucketBoundaries?: number[] }} [options]
+     */
+    histogram: (name: string, options?: {
+        description?: string;
+        bucketBoundaries?: number[];
+    }) => any;
+    /**
+     * @param {string} name
+     * @param {{ description?: string }} [options]
+     */
+    gauge: (name: string, options?: {
+        description?: string;
+    }) => any;
+};
+export namespace NoOpMetrics {
+    function counter(name: any): {
+        name: any;
+        add: () => void;
+    };
+    function histogram(name: any): {
+        name: any;
+        record: () => void;
+    };
+    function gauge(name: any): {
+        name: any;
+        set: () => void;
+    };
+}
+export namespace MetricsContract {
+    export function counter_1(name: string, options?: {
+        description?: string;
+    }): any;
+    export { counter_1 as counter };
+    export function histogram_1(name: string, options?: {
+        description?: string;
+        bucketBoundaries?: number[];
+    }): any;
+    export { histogram_1 as histogram };
+    export function gauge_1(name: string, options?: {
+        description?: string;
+    }): any;
+    export { gauge_1 as gauge };
+}
 export default MetricsContract;

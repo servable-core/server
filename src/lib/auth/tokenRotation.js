@@ -45,13 +45,16 @@ export const validateRefreshToken = (providedToken, storedHash) => {
   return hashToken(providedToken) === storedHash
 }
 
-export const createAccessToken = ({ userId, sessionId, expiresAt, secret }) => {
+// `scope` (./sessionScope.js): the limit of the session the token was minted from. In the token because a request that carries one never reads the row.
+// A full session's token has no such claim, as before.
+export const createAccessToken = ({ userId, sessionId, expiresAt, secret, scope = null }) => {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')
   const payload = Buffer.from(JSON.stringify({
     sub: userId,
     sid: sessionId,
     exp: Math.floor(expiresAt / 1000),
-    iat: Math.floor(Date.now() / 1000)
+    iat: Math.floor(Date.now() / 1000),
+    ...(scope ? { scope } : {})
   })).toString('base64url')
 
   const signature = crypto

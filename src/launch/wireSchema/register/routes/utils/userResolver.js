@@ -1,5 +1,6 @@
 import resolveAuthConfig from '../../../../../lib/auth/authConfig.js'
 import { verifyAccessToken } from '../../../../../lib/auth/tokenRotation.js'
+import { readSessionScope } from '../../../../../lib/auth/sessionScope.js'
 import {
   hashedSessionTokenOf,
   sessionUserCacheOfThisProcess,
@@ -22,6 +23,12 @@ export default async ({
     const match = authHeader.match(/^Bearer\s+(.+)$/i)
     if (match) {
       const decoded = verifyAccessToken({ token: match[1], secret: authConfig.jwtSecret })
+      // A token that says it is limited, in a way that cannot be read, signs nobody in: neither by itself nor by the cookie beside it.
+      const tokenScope = readSessionScope(decoded?.scope)
+      if (decoded?.sub && !tokenScope.isReadable) {
+        recordTheSessionResolution({ path: 'jwt', result: 'none' })
+        return null
+      }
       if (decoded?.sub) {
         try {
           const user = await new Servable.App.Query('_User').get(decoded.sub, { useMasterKey: true })
@@ -31,6 +38,8 @@ export default async ({
             // with (via processHttp's checkStepUpFreshness call) without a second full lookup -
             // the JWT payload already carries the session id (sid), no query needed here.
             user._authSessionId = decoded.sid
+            // What a limited session may do, for the engine's gate (lib/auth/sessionScope.js). Null for a full session.
+            user._authSessionScope = tokenScope.scope
             recordTheSessionResolution({ path: 'jwt', result: 'user' })
             return user
           }
@@ -78,6 +87,7 @@ export default async ({
 
     const user = session.user
     user._authSessionId = session.sessionId
+    user._authSessionScope = session.scope || null
     recordTheSessionResolution({ path: session.source, result: 'user' })
     return user
   } catch (e) {
@@ -92,7 +102,7 @@ export default async ({
 // from (`cache` or `session_query`), for the counts of production proof 3.5.
 /**
  * @param {{ sessionToken: string }} props
- * @returns {Promise<{ user: any, source: 'cache' | 'session_query', sessionId?: string, userId?: string, expiresAtMilliseconds?: number, installationId?: string | null, createdWith?: any }>}
+ * @returns {Promise<{ user: any, source: 'cache' | 'session_query', sessionId?: string, userId?: string, expiresAtMilliseconds?: number, installationId?: string | null, createdWith?: any, scope?: Record<string, string> | null }>}
  */
 const resolvedSessionOf = async ({ sessionToken }) => {
   const cache = await sessionUserCacheOfThisProcess()
@@ -116,6 +126,11 @@ const resolvedSessionOf = async ({ sessionToken }) => {
   if (!user) {
     return { user: null, source: 'session_query' }
   }
+  const { isReadable: isScopeReadable, scope } = readSessionScope(session.get('scope'))
+  if (!isScopeReadable) {
+    console.warn('[Servable Auth] session rejected: its scope cannot be read', JSON.stringify({ sessionId: session.id }))
+    return { user: null, source: 'session_query' }
+  }
 
   const resolved = {
     sessionId: session.id,
@@ -123,6 +138,8 @@ const resolvedSessionOf = async ({ sessionToken }) => {
     expiresAtMilliseconds: session.get('expiresAt')?.getTime?.() ?? 0,
     installationId: session.get('installationId') || null,
     createdWith: session.get('createdWith') || null,
+    // Remembered with the session: the second request within the cache's window is as limited as the first.
+    scope,
   }
   if (cache) {
     const userSnapshot = userSnapshotOf(user)

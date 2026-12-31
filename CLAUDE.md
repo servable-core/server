@@ -128,3 +128,10 @@ without it jobs run unlocked, as before. The engine is unchanged (still one Agen
 the jobs reference). This package has no door: the app guards its own route. Design:
 `.docs/technical/job-run-door-design.md` (workspace root). Tests: `tests/unit/jobsContract.test.js` (incl. a 60-run
 property test of the lock).
+
+## The scope of a session (2026-12-31, owner's Q940 a; not published yet)
+
+`_Session.scope` limits what a session may do (`src/lib/auth/sessionScope.js`). It travels in the access token (claim `scope`) and is stamped on the user as
+`_authSessionScope` on every path of `userResolver` (token, session, cache). A refresh or a rotation keeps it and never lets it outlive its row; a scope that
+cannot be read means nobody is signed in. The engine applies it (its CLAUDE.md, "Limited sessions"). Contract: `Servable.App.LimitedSessions`
+(`src/domain/servable/limitedSessions/`). Tests: `tests/unit/sessionScope.test.js`.

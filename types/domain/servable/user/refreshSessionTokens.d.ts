@@ -7,10 +7,10 @@ declare function _default({ refreshToken, request, response, cookieDomain, expos
     installationId: any;
     sessionToken: any;
 }): Promise<{
-    accessToken: string;
     refreshToken: string;
-    expiresIn: number;
     tokenType: string;
-    refreshTokenExpiresIn: any;
+    refreshTokenExpiresIn: number;
+    accessToken: string;
+    expiresIn: number;
 }>;
 export default _default;

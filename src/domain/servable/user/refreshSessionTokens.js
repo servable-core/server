@@ -1,4 +1,5 @@
 import { deriveRotatedToken, deriveRebuiltToken, hashToken, createAccessToken } from '../../../lib/auth/tokenRotation.js'
+import { scopeOfSession, secondsWithinTheSession } from '../../../lib/auth/sessionScope.js'
 import resolveAuthConfig, { getRefreshTokenTTL } from '../../../lib/auth/authConfig.js'
 
 // Attached onto Servable.App.User (= Parse.User) alongside mintSessionTokens - see that file's
@@ -56,6 +57,23 @@ export default async ({
     domain: cookieDomain,
   }
 
+  // The access token of a session, with the session's own limit read again from its row: no way out of this function mints one without it
+  // (lib/auth/sessionScope.js). A limited session's token ends with the session.
+  const accessTokenOf = ({ session, user }) => {
+    const { isLimited, scope } = scopeOfSession(session)
+    const expiresIn = secondsWithinTheSession({ session, isLimited, ttlSeconds: authConfig.accessTokenTTL })
+    return {
+      accessToken: createAccessToken({
+        userId: user.id,
+        sessionId: session.id,
+        expiresAt: Date.now() + (expiresIn * 1000),
+        secret: authConfig.jwtSecret,
+        scope,
+      }),
+      expiresIn,
+    }
+  }
+
   // Every way this call can end without a usable token funnels through here, after
   // rebuildFromSession has had its chance. Cleared unconditionally now: the case that used to
   // forbid clearing - the LOSING side of two concurrent rotations, whose clear would delete the
@@ -90,7 +108,7 @@ export default async ({
       .first({ useMasterKey: true })
     const liveUser = live?.get('user')
     const sessionExpiresAt = live?.get('expiresAt')
-    if (!live || !liveUser || (sessionExpiresAt && new Date() >= sessionExpiresAt)) {
+    if (!live || !liveUser || (sessionExpiresAt && new Date() >= sessionExpiresAt) || !scopeOfSession(live).isReadable) {
       return null
     }
 
@@ -142,14 +160,8 @@ export default async ({
     response.cookie('refresh_token', rebuiltToken, { ...refreshCookieOptions, maxAge: ttlSeconds * 1000 })
 
     return {
-      accessToken: createAccessToken({
-        userId: liveUser.id,
-        sessionId: live.id,
-        expiresAt: Date.now() + (authConfig.accessTokenTTL * 1000),
-        secret: authConfig.jwtSecret
-      }),
+      ...accessTokenOf({ session: live, user: liveUser }),
       refreshToken: exposeRefreshToken ? rebuiltToken : 'exists',
-      expiresIn: authConfig.accessTokenTTL,
       tokenType: 'Bearer',
       refreshTokenExpiresIn: ttlSeconds,
     }
@@ -217,6 +229,12 @@ export default async ({
     return failWith({ message: 'Invalid session', reason: 'invalid_session' })
   }
 
+  // A limited session whose limit cannot be read, or which has ended (its row may outlive its end by a minute), opens nothing.
+  const { isLimited, isReadable: isScopeReadable } = scopeOfSession(session)
+  if (!isScopeReadable || secondsWithinTheSession({ session, isLimited, ttlSeconds: 1 }) <= 0) {
+    return failWith({ message: 'Invalid session', reason: 'invalid_session' })
+  }
+
   if (authConfig.deviceBindingEnabled) {
     const boundInstallationId = session.get('installationId')
     // Only enforced when BOTH sides are actually present - a session/request missing
@@ -259,12 +277,7 @@ export default async ({
   // stored hash - checked explicitly below rather than assumed, and if they ever disagree (the
   // live hash was replaced some other way) the caller only gets the access token, as before.
   if (isGraceReplay) {
-    const accessToken = createAccessToken({
-      userId: user.id,
-      sessionId: session.id,
-      expiresAt: Date.now() + (authConfig.accessTokenTTL * 1000),
-      secret: authConfig.jwtSecret
-    })
+    const { accessToken, expiresIn } = accessTokenOf({ session, user })
 
     // The live token's own remaining life, not a fresh full TTL - nothing was rotated, so a
     // full window here would size the cookie past the real expiry.
@@ -288,7 +301,7 @@ export default async ({
       // Raw value for a verified custom-domain proxy, same as a real rotation: that proxy only
       // repairs its own copy of the cookie when it sees one.
       refreshToken: (canRedeliver && exposeRefreshToken) ? liveRefreshToken : 'exists',
-      expiresIn: authConfig.accessTokenTTL,
+      expiresIn,
       tokenType: 'Bearer',
       refreshTokenExpiresIn: remainingSeconds,
     }
@@ -296,7 +309,7 @@ export default async ({
 
   const rememberMe = session.get('rememberMe') || false
   const newRefreshToken = deriveRotatedToken(refreshToken, authConfig.jwtSecret)
-  const newRefreshTokenTTL = getRefreshTokenTTL(rememberMe, authConfig)
+  const newRefreshTokenTTL = secondsWithinTheSession({ session, isLimited, ttlSeconds: getRefreshTokenTTL(rememberMe, authConfig) })
   const newRefreshTokenExpiresAt = new Date(Date.now() + newRefreshTokenTTL * 1000)
 
   session.set('refreshTokenHash', hashToken(newRefreshToken))
@@ -317,12 +330,7 @@ export default async ({
   )
   await session.save(null, { useMasterKey: true })
 
-  const accessToken = createAccessToken({
-    userId: user.id,
-    sessionId: session.id,
-    expiresAt: Date.now() + (authConfig.accessTokenTTL * 1000),
-    secret: authConfig.jwtSecret
-  })
+  const { accessToken, expiresIn } = accessTokenOf({ session, user })
 
   response.cookie(
     'refresh_token',
@@ -336,7 +344,7 @@ export default async ({
   return {
     accessToken,
     refreshToken: exposeRefreshToken ? newRefreshToken : 'exists',
-    expiresIn: authConfig.accessTokenTTL,
+    expiresIn,
     tokenType: 'Bearer',
     refreshTokenExpiresIn: newRefreshTokenTTL,
   }

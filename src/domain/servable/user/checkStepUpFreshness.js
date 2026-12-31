@@ -11,7 +11,8 @@ import resolveAuthConfig from '../../../lib/auth/authConfig.js'
 export default async ({ user }) => {
   const authConfig = resolveAuthConfig()
   const sessionId = user?._authSessionId
-  if (!sessionId) {
+  // A limited session never confirms who its person is: it was opened without them proving it here.
+  if (!sessionId || user._authSessionScope) {
     return false
   }
 

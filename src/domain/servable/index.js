@@ -6,6 +6,7 @@ import TransactionContract from './transaction/index.js'
 import IndexesContract from './indexes/index.js'
 import SessionInvalidationsContract from './sessionInvalidations/index.js'
 import MetricsContract from './metrics/index.js'
+import { createLimitedSessionsContract } from './limitedSessions/index.js'
 import { createJobsContract } from './jobs/index.js'
 import mintSessionTokens from './user/mintSessionTokens.js'
 import refreshSessionTokens from './user/refreshSessionTokens.js'
@@ -106,6 +107,9 @@ export default class Servable extends BaseClass {
     if (!this.App.SessionInvalidations) {
       this.App.SessionInvalidations = SessionInvalidationsContract
     }
+
+    // Whether a limited session is held to its limit here, which takes this package and the engine (domain/servable/limitedSessions).
+    this.App.LimitedSessions = createLimitedSessionsContract({ engineLimitedSessions: this.App.LimitedSessions })
 
     // Same for Servable.App.Metrics: the engine, this package and the protocols count through it without importing the
     // app; an engine without its own records into the process's OpenTelemetry meter provider, a no-op when none is set.

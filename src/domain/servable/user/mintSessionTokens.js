@@ -1,4 +1,5 @@
 import { generateToken, hashToken, createAccessToken } from '../../../lib/auth/tokenRotation.js'
+import { scopeOfSession, secondsWithinTheSession } from '../../../lib/auth/sessionScope.js'
 import resolveAuthConfig, { getRefreshTokenTTL } from '../../../lib/auth/authConfig.js'
 
 // Attached onto Servable.App.User (= Parse.User, see engines/parse-server/src/register/index.js)
@@ -42,8 +43,14 @@ export default async ({
     return null
   }
 
+  // A limited session's tokens carry its limit and end with it (lib/auth/sessionScope.js).
+  const { isLimited, isReadable: isScopeReadable, scope } = scopeOfSession(session)
+  const refreshTokenTTL = secondsWithinTheSession({ session, isLimited, ttlSeconds: getRefreshTokenTTL(rememberMe, authConfig) })
+  if (!isScopeReadable || refreshTokenTTL <= 0) {
+    return null
+  }
+
   const refreshToken = generateToken()
-  const refreshTokenTTL = getRefreshTokenTTL(rememberMe, authConfig)
   const refreshTokenExpiresAt = new Date(Date.now() + refreshTokenTTL * 1000)
 
   session.set('refreshTokenHash', hashToken(refreshToken))
@@ -54,11 +61,13 @@ export default async ({
   session.unset('previousRefreshTokenGraceUntil')
   await session.save(null, { useMasterKey: true })
 
+  const accessTokenTTL = secondsWithinTheSession({ session, isLimited, ttlSeconds: authConfig.accessTokenTTL })
   const accessToken = createAccessToken({
     userId: user.id,
     sessionId: session.id,
-    expiresAt: Date.now() + (authConfig.accessTokenTTL * 1000),
-    secret: authConfig.jwtSecret
+    expiresAt: Date.now() + (accessTokenTTL * 1000),
+    secret: authConfig.jwtSecret,
+    scope,
   })
 
   const isProd = process.env.NODE_ENV === 'production'
@@ -81,7 +90,7 @@ export default async ({
     // mint its own cookie (see the param comment above). Same "exists" placeholder convention
     // dumbUserForAuth already uses for sessiontoken.
     refreshToken: exposeRefreshToken ? refreshToken : 'exists',
-    expiresIn: authConfig.accessTokenTTL,
+    expiresIn: accessTokenTTL,
     tokenType: 'Bearer',
     refreshTokenExpiresIn: refreshTokenTTL,
   }

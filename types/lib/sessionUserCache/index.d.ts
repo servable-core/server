@@ -75,6 +75,10 @@ export type ResolvedSession = {
      */
     createdWith: any;
     /**
+     * - what a limited session may do (../auth/sessionScope.js); null or absent for a full one.
+     */
+    scope?: Record<string, string> | null;
+    /**
      * - what the user is rebuilt from, for each request.
      */
     userSnapshot: any;

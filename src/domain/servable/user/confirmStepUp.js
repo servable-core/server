@@ -8,6 +8,11 @@ export default async ({ user, password }) => {
     throw ({ message: 'No active session to confirm step-up for', code: 401 })
   }
 
+  // A limited session is never upgraded: what it cannot do asks for a real sign-in.
+  if (user._authSessionScope) {
+    throw ({ message: 'A limited session cannot be confirmed', code: 403 })
+  }
+
   if (!password) {
     throw ({ message: 'Password is required', code: 400 })
   }

@@ -92,6 +92,7 @@ export const sessionUserCacheSettingsFrom = ({ serverConfiguration = {}, env = p
  * @property {number} expiresAtMilliseconds - when the session expires.
  * @property {string | null} installationId - the device the session is bound to, if any.
  * @property {any} createdWith - how the session was made, for the logs.
+ * @property {Record<string, string> | null} [scope] - what a limited session may do (../auth/sessionScope.js); null or absent for a full one.
  * @property {any} userSnapshot - what the user is rebuilt from, for each request.
  */
 

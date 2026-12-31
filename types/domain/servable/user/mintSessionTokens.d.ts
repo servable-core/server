@@ -11,6 +11,6 @@ declare function _default({ user, sessionToken, request, response, rememberMe, c
     refreshToken: string;
     expiresIn: number;
     tokenType: string;
-    refreshTokenExpiresIn: any;
+    refreshTokenExpiresIn: number;
 }>;
 export default _default;
